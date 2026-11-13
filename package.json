@@ -1,0 +1,32 @@
+{
+  "name": "sistema-pos-sat-backend",
+  "version": "1.0.0",
+  "description": "Backend API REST para Sistema POS y Facturación Electrónica SAT CFDI 4.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "pos",
+    "sat",
+    "cfdi",
+    "express",
+    "mysql",
+    "facturacion"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.12.0",
+    "nodemailer": "^6.10.0",
+    "pdfkit": "^0.16.0",
+    "qrcode": "^1.5.4",
+    "xmlbuilder2": "^3.1.1"
+  }
+}
