@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { pool } = require('../config/db');
 const { registrarBitacora } = require('../utils/auditLogger');
+const { registrarFalloCuenta, limpiarFalloCuenta } = require('../middlewares/rateLimit.middleware');
 
 async function login(req, res, next) {
   try {
@@ -37,11 +38,14 @@ async function login(req, res, next) {
 
     const match = await bcrypt.compare(password, empleado.password_hash);
     if (!match) {
+      registrarFalloCuenta(usuario);
       return res.status(401).json({
         ok: false,
         mensaje: 'Credenciales inválidas: usuario o contraseña incorrectos.'
       });
     }
+
+    limpiarFalloCuenta(usuario);
 
     const payload = {
       id: empleado.id,
@@ -53,7 +57,7 @@ async function login(req, res, next) {
     const token = jwt.sign(
       payload,
       process.env.JWT_SECRET || 'secreto_seguro_jwt_pos_sat_2026',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
+      { algorithm: 'HS256', expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
     );
 
     // Registro en auditoría

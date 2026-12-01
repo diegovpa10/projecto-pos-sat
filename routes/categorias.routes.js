@@ -7,8 +7,8 @@ const { permitirRoles } = require('../middlewares/role.middleware');
 router.use(verificarToken);
 
 router.get('/', catController.listarCategorias);
-router.post('/', catController.crearCategoria);
-router.put('/:id', catController.actualizarCategoria);
+router.post('/', permitirRoles('ADMIN', 'SUPERVISOR'), catController.crearCategoria);
+router.put('/:id', permitirRoles('ADMIN', 'SUPERVISOR'), catController.actualizarCategoria);
 router.delete('/:id', permitirRoles('ADMIN', 'SUPERVISOR'), catController.eliminarCategoriaLogico);
 
 module.exports = router;

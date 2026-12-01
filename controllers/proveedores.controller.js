@@ -1,6 +1,7 @@
 const { pool } = require('../config/db');
 const { validarRFC } = require('../utils/rfcValidator');
 const { registrarBitacora } = require('../utils/auditLogger');
+const { validarTextoComercial, validarEmailOpcional, validarTelefonoOpcional } = require('../utils/inputValidator');
 
 async function listarProveedores(req, res, next) {
   try {
@@ -44,8 +45,24 @@ async function crearProveedor(req, res, next) {
   try {
     const { rfc, nombre_comercial, contacto, telefono, email } = req.body;
 
-    if (!nombre_comercial) {
-      return res.status(400).json({ ok: false, mensaje: 'El nombre comercial del proveedor es obligatorio.' });
+    const nombreCheck = validarTextoComercial(nombre_comercial, 'Nombre comercial', { min: 3, max: 120 });
+    if (!nombreCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: nombreCheck.mensaje });
+    }
+
+    const contactoCheck = validarTextoComercial(contacto, 'Persona de contacto', { min: 2, max: 80, requerido: false });
+    if (!contactoCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: contactoCheck.mensaje });
+    }
+
+    const telCheck = validarTelefonoOpcional(telefono);
+    if (!telCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: telCheck.mensaje });
+    }
+
+    const emailCheck = validarEmailOpcional(email);
+    if (!emailCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: emailCheck.mensaje });
     }
 
     let cleanRfc = null;
@@ -103,6 +120,23 @@ async function actualizarProveedor(req, res, next) {
       return res.status(404).json({ ok: false, mensaje: 'Proveedor no encontrado.' });
     }
     const provAnterior = prevRows[0];
+
+    if (nombre_comercial !== undefined) {
+      const nombreCheck = validarTextoComercial(nombre_comercial, 'Nombre comercial', { min: 3, max: 120 });
+      if (!nombreCheck.valido) return res.status(400).json({ ok: false, mensaje: nombreCheck.mensaje });
+    }
+    if (contacto !== undefined) {
+      const contactoCheck = validarTextoComercial(contacto, 'Persona de contacto', { min: 2, max: 80, requerido: false });
+      if (!contactoCheck.valido) return res.status(400).json({ ok: false, mensaje: contactoCheck.mensaje });
+    }
+    if (telefono !== undefined) {
+      const telCheck = validarTelefonoOpcional(telefono);
+      if (!telCheck.valido) return res.status(400).json({ ok: false, mensaje: telCheck.mensaje });
+    }
+    if (email !== undefined) {
+      const emailCheck = validarEmailOpcional(email);
+      if (!emailCheck.valido) return res.status(400).json({ ok: false, mensaje: emailCheck.mensaje });
+    }
 
     let cleanRfc = provAnterior.rfc;
     if (rfc) {

@@ -8,8 +8,8 @@ router.use(verificarToken);
 
 router.get('/', provController.listarProveedores);
 router.get('/:id', provController.obtenerProveedorPorId);
-router.post('/', provController.crearProveedor);
-router.put('/:id', provController.actualizarProveedor);
+router.post('/', permitirRoles('ADMIN', 'SUPERVISOR'), provController.crearProveedor);
+router.put('/:id', permitirRoles('ADMIN', 'SUPERVISOR'), provController.actualizarProveedor);
 router.delete('/:id', permitirRoles('ADMIN', 'SUPERVISOR'), provController.eliminarProveedorLogico);
 
 module.exports = router;

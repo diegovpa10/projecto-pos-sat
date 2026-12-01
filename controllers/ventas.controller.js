@@ -5,7 +5,7 @@ const { emitirFacturaInterna } = require('./facturas.controller');
 
 async function listarVentas(req, res, next) {
   try {
-    const { fecha_inicio, fecha_fin, cliente_id, estatus_facturacion } = req.query;
+    const { fecha_inicio, fecha_fin, cliente_id, estatus_facturacion, page, limit } = req.query;
     let sql = `
       SELECT 
         v.id, v.fecha, v.subtotal, v.iva, v.total, v.estatus_facturacion,
@@ -23,6 +23,12 @@ async function listarVentas(req, res, next) {
       WHERE 1=1
     `;
     const params = [];
+
+    // Mitigación de IDOR: Si el usuario es Cajero, sólo puede ver las ventas que él mismo registró
+    if (req.usuario && req.usuario.rol === 'CAJERO') {
+      sql += ' AND v.empleado_id = ?';
+      params.push(req.usuario.id);
+    }
 
     if (cliente_id) {
       sql += ' AND v.cliente_id = ?';
@@ -44,9 +50,14 @@ async function listarVentas(req, res, next) {
       params.push(`${fecha_fin} 23:59:59`);
     }
 
-    sql += ' ORDER BY v.id DESC';
+    // Paginación segura con tope máximo de 100 registros para evitar colapso de memoria
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeOffset = (safePage - 1) * safeLimit;
+
+    sql += ` ORDER BY v.id DESC LIMIT ${safeLimit} OFFSET ${safeOffset}`;
     const [rows] = await pool.query(sql, params);
-    res.json({ ok: true, data: rows });
+    res.json({ ok: true, data: rows, paginacion: { pagina: safePage, limite: safeLimit } });
   } catch (error) {
     next(error);
   }
@@ -77,6 +88,14 @@ async function obtenerVentaPorId(req, res, next) {
 
     const venta = ventas[0];
 
+    // Mitigación IDOR: Un cajero no puede consultar el detalle de ventas de otros cajeros
+    if (req.usuario && req.usuario.rol === 'CAJERO' && venta.empleado_id !== req.usuario.id) {
+      return res.status(403).json({
+        ok: false,
+        mensaje: 'Acceso denegado: Los cajeros sólo tienen autorización para consultar sus propias ventas.'
+      });
+    }
+
     const [detalles] = await pool.query(
       `SELECT vd.*, p.codigo_interno, p.descripcion, p.clave_sat, p.unidad_sat, p.objeto_imp_codigo,
               p.tasa_iva, um.nombre AS unidad_nombre
@@ -100,26 +119,37 @@ async function obtenerVentaPorId(req, res, next) {
 }
 
 async function crearVenta(req, res, next) {
-  const connection = await pool.getConnection();
+  const {
+    cliente_id,
+    forma_pago_codigo,
+    metodo_pago_codigo,
+    items, // [{ producto_id, cantidad, valor_unitario }]
+    generar_factura = false
+  } = req.body;
+
+  const empleado_id = req.usuario ? req.usuario.id : 1;
+
+  // 1. Validaciones previas SIN consumir conexiones del pool
+  if (!cliente_id || !forma_pago_codigo || !metodo_pago_codigo || !items || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({
+      ok: false,
+      mensaje: 'Campos requeridos: cliente_id, forma_pago_codigo, metodo_pago_codigo, items (arreglo no vacío).'
+    });
+  }
+
+  // Prevenir ataques DoS por tamaño excesivo de partidas en una sola venta
+  if (items.length > 100) {
+    return res.status(400).json({
+      ok: false,
+      mensaje: 'Límite de partidas excedido: máximo 100 partidas por ticket de venta.'
+    });
+  }
+
+  let connection;
   try {
-    const {
-      cliente_id,
-      forma_pago_codigo,
-      metodo_pago_codigo,
-      items, // [{ producto_id, cantidad, valor_unitario }]
-      generar_factura = false
-    } = req.body;
+    connection = await pool.getConnection();
 
-    const empleado_id = req.usuario ? req.usuario.id : 1;
-
-    if (!cliente_id || !forma_pago_codigo || !metodo_pago_codigo || !items || !Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({
-        ok: false,
-        mensaje: 'Campos requeridos: cliente_id, forma_pago_codigo, metodo_pago_codigo, items (arreglo no vacío).'
-      });
-    }
-
-    // 1. Validar cliente
+    // 2. Validar cliente
     const [clienteRows] = await connection.query('SELECT * FROM clientes WHERE id = ?', [cliente_id]);
     if (clienteRows.length === 0) {
       return res.status(404).json({ ok: false, mensaje: 'Cliente no encontrado.' });
@@ -129,7 +159,7 @@ async function crearVenta(req, res, next) {
       return res.status(400).json({ ok: false, mensaje: 'El cliente seleccionado está dado de baja.' });
     }
 
-    // 2. Validar catálogos SAT
+    // 3. Validar catálogos SAT
     const satForma = await validarFormaPago(forma_pago_codigo, connection);
     if (!satForma) {
       return res.status(400).json({ ok: false, mensaje: `Forma de pago SAT '${forma_pago_codigo}' inválida.` });
@@ -148,14 +178,27 @@ async function crearVenta(req, res, next) {
 
     // 3. Procesar y calcular cada línea
     for (const item of items) {
-      const cant = Number(item.cantidad);
-      if (!cant || cant <= 0) {
-        throw new Error(`Cantidad inválida para producto_id ${item.producto_id}: debe ser mayor a 0.`);
+      if (!item || typeof item !== 'object') {
+        throw new Error('Elemento de compra inválido en la lista de partidas.');
       }
 
-      const [prodRows] = await connection.query('SELECT * FROM productos_servicios WHERE id = ?', [item.producto_id]);
+      const cant = Number(item.cantidad);
+      if (isNaN(cant) || cant <= 0 || !Number.isFinite(cant)) {
+        throw new Error(`Cantidad inválida para producto_id ${item.producto_id}: debe ser un número mayor a 0.`);
+      }
+
+      if (cant > 100000) {
+        throw new Error(`Cantidad excesiva (${cant}) para producto_id ${item.producto_id}.`);
+      }
+
+      const prodId = parseInt(item.producto_id, 10);
+      if (isNaN(prodId) || prodId <= 0) {
+        throw new Error(`Identificador de producto inválido: ${item.producto_id}`);
+      }
+
+      const [prodRows] = await connection.query('SELECT * FROM productos_servicios WHERE id = ? FOR UPDATE', [prodId]);
       if (prodRows.length === 0) {
-        throw new Error(`Producto con ID ${item.producto_id} no existe.`);
+        throw new Error(`Producto con ID ${prodId} no existe.`);
       }
 
       const prod = prodRows[0];
@@ -163,12 +206,17 @@ async function crearVenta(req, res, next) {
         throw new Error(`El producto '${prod.descripcion}' no está activo.`);
       }
 
-      const valorUnitario = item.valor_unitario !== undefined ? Number(item.valor_unitario) : Number(prod.precio_venta);
+      // BLINDAJE DE SEGURIDAD (Prevención de manipulación de precios):
+      // El precio unitario SIEMPRE se toma de la base de datos oficial, ignorando cualquier precio malicioso enviado por el cliente.
+      const valorUnitario = Number(prod.precio_venta);
+      if (isNaN(valorUnitario) || valorUnitario <= 0) {
+        throw new Error(`El producto '${prod.descripcion}' tiene un precio de venta inválido en catálogo.`);
+      }
       const importe = Math.round(cant * valorUnitario * 100) / 100;
 
       let ivaTrasladado = 0;
       if (prod.objeto_imp_codigo === '02') {
-        const tasa = Number(prod.tasa_iva || 0.16);
+        const tasa = Number(prod.tasa_iva !== undefined ? prod.tasa_iva : 0.16);
         ivaTrasladado = Math.round(importe * tasa * 100) / 100;
       }
 
@@ -255,15 +303,66 @@ async function crearVenta(req, res, next) {
       }
     });
   } catch (error) {
-    await connection.rollback();
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch (_) {}
+    }
     next(error);
   } finally {
-    connection.release();
+    if (connection) {
+      connection.release();
+    }
+  }
+}
+
+async function obtenerCorteCaja(req, res, next) {
+  try {
+    const { fecha = new Date().toISOString().split('T')[0] } = req.query;
+
+    const [totalesRows] = await pool.query(
+      `SELECT 
+         COUNT(*) AS total_ventas,
+         COALESCE(SUM(subtotal), 0) AS subtotal_acumulado,
+         COALESCE(SUM(iva), 0) AS iva_acumulado,
+         COALESCE(SUM(total), 0) AS total_acumulado,
+         SUM(CASE WHEN estatus_facturacion = 'FACTURADA' THEN 1 ELSE 0 END) AS total_facturadas,
+         SUM(CASE WHEN estatus_facturacion = 'PENDIENTE' THEN 1 ELSE 0 END) AS total_pendientes,
+         SUM(CASE WHEN estatus_facturacion = 'CANCELADA' THEN 1 ELSE 0 END) AS total_canceladas
+       FROM ventas
+       WHERE DATE(fecha) = ?`,
+      [fecha]
+    );
+
+    const [formasPagoRows] = await pool.query(
+      `SELECT 
+         v.forma_pago_codigo, fp.descripcion AS forma_pago_nombre,
+         COUNT(*) AS cantidad_transacciones,
+         COALESCE(SUM(v.total), 0) AS total
+       FROM ventas v
+       INNER JOIN formas_pago fp ON v.forma_pago_codigo = fp.codigo
+       WHERE DATE(v.fecha) = ?
+       GROUP BY v.forma_pago_codigo, fp.descripcion
+       ORDER BY total DESC`,
+      [fecha]
+    );
+
+    res.json({
+      ok: true,
+      data: {
+        fecha,
+        resumen: totalesRows[0],
+        desglose_formas_pago: formasPagoRows
+      }
+    });
+  } catch (error) {
+    next(error);
   }
 }
 
 module.exports = {
   listarVentas,
   obtenerVentaPorId,
-  crearVenta
+  crearVenta,
+  obtenerCorteCaja
 };

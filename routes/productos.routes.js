@@ -8,8 +8,8 @@ router.use(verificarToken);
 
 router.get('/', prodController.listarProductos);
 router.get('/:id', prodController.obtenerProductoPorId);
-router.post('/', prodController.crearProducto);
-router.put('/:id', prodController.actualizarProducto);
+router.post('/', permitirRoles('ADMIN', 'SUPERVISOR'), prodController.crearProducto);
+router.put('/:id', permitirRoles('ADMIN', 'SUPERVISOR'), prodController.actualizarProducto);
 router.delete('/:id', permitirRoles('ADMIN', 'SUPERVISOR'), prodController.eliminarProductoLogico);
 
 module.exports = router;

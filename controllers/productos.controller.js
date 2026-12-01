@@ -5,6 +5,7 @@ const {
   validarObjetoImpuesto 
 } = require('../utils/satValidator');
 const { registrarBitacora } = require('../utils/auditLogger');
+const { validarTextoComercial, validarCodigoInterno } = require('../utils/inputValidator');
 
 async function listarProductos(req, res, next) {
   try {
@@ -93,17 +94,43 @@ async function crearProducto(req, res, next) {
     } = req.body;
 
     // Validaciones
-    if (!categoria_id || !proveedor_id || !clave_sat || !unidad_sat || !codigo_interno || !descripcion || precio_venta === undefined) {
+    if (!categoria_id || !proveedor_id || !clave_sat || !unidad_sat || !codigo_interno || !descripcion || precio_venta === undefined || precio_venta === '' || precio_compra === undefined || precio_compra === '') {
       return res.status(400).json({
         ok: false,
-        mensaje: 'Campos requeridos: categoria_id, proveedor_id, clave_sat, unidad_sat, codigo_interno, descripcion, precio_venta.'
+        mensaje: 'Campos requeridos: categoria_id, proveedor_id, clave_sat, unidad_sat, codigo_interno, descripcion, precio_compra, precio_venta.'
       });
     }
 
+    const codCheck = validarCodigoInterno(codigo_interno);
+    if (!codCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: codCheck.mensaje });
+    }
+
+    const descCheck = validarTextoComercial(descripcion, 'Descripción del producto', { min: 3, max: 120 });
+    if (!descCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: descCheck.mensaje });
+    }
+
+    // Validación rigurosa de precios y tasas
+    const numPrecioVenta = Number(precio_venta);
+    if (isNaN(numPrecioVenta) || numPrecioVenta <= 0 || !Number.isFinite(numPrecioVenta)) {
+      return res.status(400).json({ ok: false, mensaje: 'El precio de venta debe ser un número válido mayor a 0.' });
+    }
+
+    const numPrecioCompra = Number(precio_compra);
+    if (isNaN(numPrecioCompra) || numPrecioCompra <= 0 || !Number.isFinite(numPrecioCompra)) {
+      return res.status(400).json({ ok: false, mensaje: 'El precio de compra debe ser un número válido mayor a 0.' });
+    }
+
+    const numTasaIva = tasa_iva !== undefined ? Number(tasa_iva) : 0.16;
+    if (isNaN(numTasaIva) || numTasaIva < 0 || numTasaIva > 1 || !Number.isFinite(numTasaIva)) {
+      return res.status(400).json({ ok: false, mensaje: 'La tasa de IVA debe ser un valor decimal válido entre 0 y 1 (ejemplo: 0.16).' });
+    }
+
     // Verificar unicidad de codigo_interno
-    const [exist] = await pool.query('SELECT id FROM productos_servicios WHERE codigo_interno = ?', [codigo_interno.trim()]);
+    const [exist] = await pool.query('SELECT id FROM productos_servicios WHERE codigo_interno = ?', [codCheck.valor]);
     if (exist.length > 0) {
-      return res.status(409).json({ ok: false, mensaje: `El código interno '${codigo_interno}' ya existe.` });
+      return res.status(409).json({ ok: false, mensaje: `El código interno '${codCheck.valor}' ya existe.` });
     }
 
     // Validaciones SAT
@@ -201,6 +228,37 @@ async function actualizarProducto(req, res, next) {
     if (objeto_imp_codigo) {
       const satObjeto = await validarObjetoImpuesto(objeto_imp_codigo);
       if (!satObjeto) return res.status(400).json({ ok: false, mensaje: `Objeto Impuesto '${objeto_imp_codigo}' no válido.` });
+    }
+
+    if (codigo_interno !== undefined) {
+      const codCheck = validarCodigoInterno(codigo_interno);
+      if (!codCheck.valido) return res.status(400).json({ ok: false, mensaje: codCheck.mensaje });
+    }
+
+    if (descripcion !== undefined) {
+      const descCheck = validarTextoComercial(descripcion, 'Descripción del producto', { min: 3, max: 120 });
+      if (!descCheck.valido) return res.status(400).json({ ok: false, mensaje: descCheck.mensaje });
+    }
+
+    if (precio_venta !== undefined) {
+      const pVenta = Number(precio_venta);
+      if (isNaN(pVenta) || pVenta <= 0 || !Number.isFinite(pVenta)) {
+        return res.status(400).json({ ok: false, mensaje: 'El precio de venta debe ser un número mayor a 0.' });
+      }
+    }
+
+    if (precio_compra !== undefined) {
+      const pCompra = Number(precio_compra);
+      if (isNaN(pCompra) || pCompra <= 0 || !Number.isFinite(pCompra)) {
+        return res.status(400).json({ ok: false, mensaje: 'El precio de compra debe ser un número mayor a 0.' });
+      }
+    }
+
+    if (tasa_iva !== undefined) {
+      const tIva = Number(tasa_iva);
+      if (isNaN(tIva) || tIva < 0 || tIva > 1 || !Number.isFinite(tIva)) {
+        return res.status(400).json({ ok: false, mensaje: 'La tasa de IVA debe estar en el rango de 0 a 1.' });
+      }
     }
 
     const updated = {

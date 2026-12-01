@@ -7,6 +7,23 @@ const REGEX_MORAL = /^[A-Z&Ñ]{3}[0-9]{6}[A-Z0-9]{3}$/;
 const RFC_GENERICO_NACIONAL = 'XAXX010101000';
 const RFC_GENERICO_EXTRANJERO = 'XEXX010101000';
 
+function validarFechaRFC(strFecha) {
+  const mm = parseInt(strFecha.substring(2, 4), 10);
+  const dd = parseInt(strFecha.substring(4, 6), 10);
+
+  if (isNaN(mm) || isNaN(dd)) return false;
+  if (mm < 1 || mm > 12) return false;
+  if (dd < 1 || dd > 31) return false;
+
+  // Meses de 30 días
+  if ([4, 6, 9, 11].includes(mm) && dd > 30) return false;
+
+  // Febrero (máximo 29 días)
+  if (mm === 2 && dd > 29) return false;
+
+  return true;
+}
+
 function validarRFC(rfcInput) {
   if (!rfcInput || typeof rfcInput !== 'string') {
     return {
@@ -41,6 +58,15 @@ function validarRFC(rfcInput) {
   // 3. Persona Física (13 caracteres)
   if (rfc.length === 13) {
     if (REGEX_FISICA.test(rfc)) {
+      const fechaStr = rfc.substring(4, 10);
+      if (!validarFechaRFC(fechaStr)) {
+        return {
+          valido: false,
+          tipo: null,
+          rfc,
+          mensaje: `Fecha de RFC inválida (${fechaStr}): el mes debe estar entre 01-12 y el día entre 01-31 (máximo 29 en febrero).`
+        };
+      }
       return {
         valido: true,
         tipo: 'PERSONA_FISICA',
@@ -59,6 +85,15 @@ function validarRFC(rfcInput) {
   // 4. Persona Moral (12 caracteres)
   if (rfc.length === 12) {
     if (REGEX_MORAL.test(rfc)) {
+      const fechaStr = rfc.substring(3, 9);
+      if (!validarFechaRFC(fechaStr)) {
+        return {
+          valido: false,
+          tipo: null,
+          rfc,
+          mensaje: `Fecha de RFC inválida (${fechaStr}): el mes debe estar entre 01-12 y el día entre 01-31 (máximo 29 en febrero).`
+        };
+      }
       return {
         valido: true,
         tipo: 'PERSONA_MORAL',

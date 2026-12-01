@@ -192,6 +192,20 @@ async function emitirFactura(req, res, next) {
     const { venta_id } = req.params;
     const usuarioId = req.usuario ? req.usuario.id : null;
 
+    // Idempotencia ante doble clic: Si la venta ya tiene factura emitida, retorna la existente
+    const [exist] = await pool.query(
+      'SELECT id, venta_id, uuid, folio, serie, estatus, ruta_xml, ruta_pdf, fecha_expedicion FROM facturas_cfdi WHERE venta_id = ?',
+      [venta_id]
+    );
+
+    if (exist.length > 0) {
+      return res.status(200).json({
+        ok: true,
+        mensaje: 'La venta ya cuenta con factura emitida (Comprobante recuperado de manera idempotente).',
+        data: exist[0]
+      });
+    }
+
     const factura = await emitirFacturaInterna({
       ventaId: venta_id,
       usuarioId
@@ -207,10 +221,10 @@ async function emitirFactura(req, res, next) {
   }
 }
 
-// Listar facturas
+// Listar facturas con paginación defensiva
 async function listarFacturas(req, res, next) {
   try {
-    const { estatus, rfc_receptor, fecha_inicio, fecha_fin } = req.query;
+    const { estatus, rfc_receptor, fecha_inicio, fecha_fin, page, limit } = req.query;
     let sql = `
       SELECT 
         f.id, f.venta_id, f.uuid, f.folio, f.serie, f.tipo_cfdi, f.fecha_expedicion,
@@ -243,9 +257,14 @@ async function listarFacturas(req, res, next) {
       params.push(`${fecha_fin} 23:59:59`);
     }
 
-    sql += ' ORDER BY f.id DESC';
+    // Paginación defensiva con tope máximo de 100 registros
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeOffset = (safePage - 1) * safeLimit;
+
+    sql += ` ORDER BY f.id DESC LIMIT ${safeLimit} OFFSET ${safeOffset}`;
     const [rows] = await pool.query(sql, params);
-    res.json({ ok: true, data: rows });
+    res.json({ ok: true, data: rows, paginacion: { pagina: safePage, limite: safeLimit } });
   } catch (error) {
     next(error);
   }
@@ -344,7 +363,15 @@ async function reenviarCorreo(req, res, next) {
 
     if (resultado.ok) {
       await pool.query('UPDATE facturas_cfdi SET correo_enviado = TRUE WHERE id = ?', [fact.id]);
-      return res.json({ ok: true, mensaje: `Comprobante reenviado exitosamente a ${emailDestino}.` });
+      let mensajeExito = `Comprobante reenviado exitosamente a ${emailDestino}.`;
+      if (resultado.simulado) {
+        mensajeExito = `Comprobante procesado exitosamente para ${emailDestino}. Buzón de prueba generado.`;
+      }
+      return res.json({ 
+        ok: true, 
+        mensaje: mensajeExito,
+        previewUrl: resultado.previewUrl 
+      });
     } else {
       return res.status(500).json({ ok: false, mensaje: `Fallo al enviar correo: ${resultado.error}` });
     }
@@ -380,7 +407,10 @@ async function cancelarFactura(req, res, next) {
 
     const prev = rows[0];
     if (prev.estatus === 'CANCELADA') {
-      return res.status(400).json({ ok: false, mensaje: 'La factura ya se encuentra cancelada.' });
+      return res.status(200).json({
+        ok: true,
+        mensaje: `La factura ${prev.uuid} ya se encuentra registrada como CANCELADA (Operación idempotente).`
+      });
     }
 
     await pool.query(

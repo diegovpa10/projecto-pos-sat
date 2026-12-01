@@ -11,6 +11,10 @@ CREATE DATABASE IF NOT EXISTS `pos_sat_db`
 
 USE `pos_sat_db`;
 
+-- Asegurar codificación UTF-8 para caracteres en español (acentos, ñ, etc.)
+SET NAMES utf8mb4;
+SET CHARACTER SET utf8mb4;
+
 -- Desactivar temporalmente verificación de claves foráneas para recreación limpia
 SET FOREIGN_KEY_CHECKS = 0;
 

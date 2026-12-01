@@ -1,5 +1,6 @@
 const { pool } = require('../config/db');
 const { registrarBitacora } = require('../utils/auditLogger');
+const { validarTextoComercial } = require('../utils/inputValidator');
 
 async function listarCategorias(req, res, next) {
   try {
@@ -23,8 +24,14 @@ async function listarCategorias(req, res, next) {
 async function crearCategoria(req, res, next) {
   try {
     const { nombre, descripcion } = req.body;
-    if (!nombre) {
-      return res.status(400).json({ ok: false, mensaje: 'El nombre de la categoría es obligatorio.' });
+    const nombreCheck = validarTextoComercial(nombre, 'Nombre de categoría', { min: 2, max: 60 });
+    if (!nombreCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: nombreCheck.mensaje });
+    }
+
+    const descCheck = validarTextoComercial(descripcion, 'Descripción', { min: 3, max: 150, requerido: false });
+    if (!descCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: descCheck.mensaje });
     }
 
     const [result] = await pool.query(
@@ -55,6 +62,15 @@ async function actualizarCategoria(req, res, next) {
     const [prevRows] = await pool.query('SELECT * FROM categorias WHERE id = ?', [id]);
     if (prevRows.length === 0) {
       return res.status(404).json({ ok: false, mensaje: 'Categoría no encontrada.' });
+    }
+
+    if (nombre !== undefined) {
+      const nombreCheck = validarTextoComercial(nombre, 'Nombre de categoría', { min: 2, max: 60 });
+      if (!nombreCheck.valido) return res.status(400).json({ ok: false, mensaje: nombreCheck.mensaje });
+    }
+    if (descripcion !== undefined) {
+      const descCheck = validarTextoComercial(descripcion, 'Descripción', { min: 3, max: 150, requerido: false });
+      if (!descCheck.valido) return res.status(400).json({ ok: false, mensaje: descCheck.mensaje });
     }
 
     const prev = prevRows[0];

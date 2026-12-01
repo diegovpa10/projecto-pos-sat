@@ -1,8 +1,15 @@
-# Dependencias
+# Dependencias y compilados
 node_modules/
+dist/
+frontend/dist/
 
 # Variables de entorno y credenciales
 .env
+certificates/
+*.cer
+*.key
+*.pfx
+*.pem
 
 # Archivos de logs
 npm-debug.log*

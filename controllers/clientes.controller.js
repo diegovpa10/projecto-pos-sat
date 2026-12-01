@@ -2,6 +2,7 @@ const { pool } = require('../config/db');
 const { validarRFC } = require('../utils/rfcValidator');
 const { validarRegimenFiscal, validarUsoCFDI, validarCompatibilidadRegimenUso } = require('../utils/satValidator');
 const { registrarBitacora } = require('../utils/auditLogger');
+const { validarTextoComercial, validarEmailOpcional } = require('../utils/inputValidator');
 
 async function listarClientes(req, res, next) {
   try {
@@ -81,7 +82,18 @@ async function crearCliente(req, res, next) {
       });
     }
 
-    // 2. Validación SAT de RFC
+    // 2. Validación de Razón Social y Email
+    const razonCheck = validarTextoComercial(razon_social, 'Razón Social', { min: 3, max: 150 });
+    if (!razonCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: razonCheck.mensaje });
+    }
+
+    const emailCheck = validarEmailOpcional(email);
+    if (!emailCheck.valido) {
+      return res.status(400).json({ ok: false, mensaje: emailCheck.mensaje });
+    }
+
+    // 3. Validación SAT de RFC
     const rfcCheck = validarRFC(rfc);
     if (!rfcCheck.valido) {
       return res.status(400).json({ ok: false, mensaje: rfcCheck.mensaje });
@@ -171,6 +183,16 @@ async function actualizarCliente(req, res, next) {
       return res.status(404).json({ ok: false, mensaje: 'Cliente no encontrado.' });
     }
     const clienteAnterior = prevRows[0];
+
+    if (razon_social !== undefined) {
+      const razonCheck = validarTextoComercial(razon_social, 'Razón Social', { min: 3, max: 150 });
+      if (!razonCheck.valido) return res.status(400).json({ ok: false, mensaje: razonCheck.mensaje });
+    }
+
+    if (email !== undefined) {
+      const emailCheck = validarEmailOpcional(email);
+      if (!emailCheck.valido) return res.status(400).json({ ok: false, mensaje: emailCheck.mensaje });
+    }
 
     // Validar RFC si se modifica
     let cleanRfc = clienteAnterior.rfc;

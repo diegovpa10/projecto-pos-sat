@@ -1,6 +1,9 @@
-# Backend API REST - Sistema POS con Facturación Electrónica SAT (CFDI 4.0)
+# Sistema POS con Facturación Electrónica SAT (CFDI 4.0)
 
-API REST construida con **Node.js**, **Express.js** y **MySQL**, diseñada para la gestión de punto de venta (tickets, ventas, catálogos) y emisión de Comprobantes Fiscales Digitales por Internet (CFDI versión 4.0) con generación de XML oficial, renderizado de PDF con código QR y despacho por correo electrónico.
+Sistema integral de **Punto de Venta (POS)** y **Facturación Electrónica Mexicana (CFDI 4.0)** con arquitectura desacoplada:
+- **Frontend (Cliente):** React.js + Vite + Lucide Icons (Punto de venta, panel de facturación, catálogos, corte de caja y auditoría).
+- **Backend (Servidor):** Node.js con Express.js (API REST con arquitectura MVC, validaciones fiscales y despacho de comprobantes).
+- **Base de Datos:** MySQL (almacenamiento relacional de catálogos SAT, operaciones, clientes, productos y bitácora).
 
 ---
 
@@ -8,178 +11,93 @@ API REST construida con **Node.js**, **Express.js** y **MySQL**, diseñada para 
 
 ```
 C:\Dev2\SAT\
+├── frontend/                 # Aplicación Cliente en React.js (Vite)
+│   ├── src/
+│   │   ├── api/client.js     # Cliente API con gestión automática de JWT
+│   │   ├── context/          # AuthContext (Sesiones y roles)
+│   │   ├── views/            # Vistas: POS, Facturación, Clientes, Productos,
+│   │   │                     # Proveedores, Categorías, Corte de Caja, Bitácora y Config
+│   │   ├── App.jsx           # Sidebar de navegación y control de vistas
+│   │   └── index.css         # Estilos visuales modernos
+│   └── package.json
 ├── config/
 │   └── db.js                 # Pool de conexiones MySQL2 con soporte para transacciones
-├── controllers/
-│   ├── auth.controller.js        # Login con JWT, roles y perfiles
-│   ├── clientes.controller.js    # CRUD de Clientes con validación SAT de RFC
-│   ├── proveedores.controller.js # CRUD de Proveedores
-│   ├── categorias.controller.js  # CRUD de Categorías
-│   ├── productos.controller.js   # CRUD de Productos/Servicios con claves SAT
-│   ├── ventas.controller.js      # Registro de ventas/tickets y cálculo de IVA
-│   ├── facturas.controller.js    # Flujo de emisión CFDI, cancelación y reenvío
-│   ├── catalogos.controller.js   # Catálogos oficiales del SAT
-│   └── bitacora.controller.js    # Consulta de logs de auditoría
+├── controllers/              # Controladores de lógica de negocio
 ├── database/
 │   └── schema.sql            # Script DDL completo de base de datos y seeders SAT
-├── middlewares/
-│   ├── auth.middleware.js     # Verificación de JWT Bearer Token
-│   ├── role.middleware.js     # Control de acceso basado en roles (ADMIN, CAJERO)
-│   └── error.middleware.js    # Manejador centralizado de errores
-├── routes/
-│   ├── auth.routes.js         # /api/auth
-│   ├── clientes.routes.js     # /api/clientes
-│   ├── proveedores.routes.js  # /api/proveedores
-│   ├── categorias.routes.js   # /api/categorias
-│   ├── productos.routes.js    # /api/productos
-│   ├── ventas.routes.js       # /api/ventas
-│   ├── facturas.routes.js     # /api/facturas
-│   ├── catalogos.routes.js    # /api/catalogos
-│   └── bitacora.routes.js     # /api/bitacora
+├── middlewares/              # JWT, control de roles y manejo centralizado de errores
+├── routes/                   # Rutas REST organizadas por prefijo
 ├── services/
 │   ├── cfdiXmlService.js      # Constructor de XML CFDI 4.0 con Timbre y sellos
-│   ├── pdfService.js          # Renderizado de factura PDF profesional con PDFKit y QR
+│   ├── pdfService.js          # Renderizado de factura PDF con PDFKit y código QR SAT
 │   └── emailService.js        # Envío SMTP de XML y PDF vía Nodemailer
 ├── utils/
-│   ├── rfcValidator.js        # Validador de RFC (Física, Moral, Genéricos SAT)
-│   ├── satValidator.js        # Validador de reglas y catálogos SAT
+│   ├── rfcValidator.js        # Validador estricto de RFC (Física, Moral, Genéricos SAT)
+│   ├── satValidator.js        # Validador de reglas y catálogos SAT en BD
 │   └── auditLogger.js         # Registro automático en la tabla bitacora
 ├── storage/                   # Almacén de archivos generados (XML y PDF)
-├── .env                       # Variables de entorno
-├── server.js                  # Punto de entrada de la aplicación
-└── package.json               # Dependencias y scripts
+├── server.js                  # Servidor Express y despacho de API / Frontend
+└── package.json               # Dependencias raíz y scripts de ejecución
 ```
 
 ---
 
-## 🚀 Puesta en Marcha
+## 🚀 Puesta en Marcha Rápida
 
-### 1. Requisitos
-- **Node.js** v18+ (actualmente probado en v24)
-- **MySQL** 8.0 o MariaDB
-
-### 2. Configurar la Base de Datos
-Importa el script SQL en tu gestor MySQL (Workbench, DBeaver, phpMyAdmin o terminal):
-```bash
-mysql -u root -p < database/schema.sql
+### 1. Iniciar la Base de Datos en MySQL (XAMPP o servicio local)
+Asegúrate de que MySQL esté activo en XAMPP e importa la base de datos:
+```powershell
+Get-Content database\schema.sql | & "C:\Users\diego\OneDrive\Documentos\XAMPP\mysql\bin\mysql.exe" -u root
 ```
 
-### 3. Configurar `.env`
-Edita el archivo `.env` según tus credenciales locales:
-```env
-PORT=3000
-DB_HOST=localhost
-DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=
-DB_NAME=pos_sat_db
-JWT_SECRET=tu_secreto_seguro_jwt
-```
-
-### 4. Ejecutar el Servidor
+### 2. Iniciar el Servidor Backend
+En la raíz del proyecto (`C:\Dev2\SAT`):
 ```bash
-# Modo producción
-npm start
-
-# Modo desarrollo con auto-recarga
 npm run dev
 ```
+*El servidor arrancará en: `http://localhost:3000` y creará automáticamente el usuario administrador inicial:*
+- **Usuario:** `admin`
+- **Contraseña:** `admin123`
 
-> **Nota:** Al iniciar por primera vez con la base de datos conectada, se crea automáticamente el usuario administrador inicial:
-> - **Usuario:** `admin`
-> - **Contraseña:** `admin123`
-
----
-
-## 📡 Catálogo de Endpoints REST
-
-### 🔐 1. Autenticación (`/api/auth`)
-| Método | Endpoint | Descripción | Acceso |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Inicia sesión y retorna JWT Bearer Token | Público |
-| `GET` | `/api/auth/perfil` | Obtiene los datos del empleado autenticado | Privado |
-| `POST` | `/api/auth/usuarios` | Registra un nuevo empleado (cajero/admin) | ADMIN |
-
----
-
-### 👥 2. Clientes (`/api/clientes`)
-Valida estrictamente estructura de RFC y catálogos SAT (Régimen y Uso CFDI).
-| Método | Endpoint | Descripción |
-| :--- | :--- | :--- |
-| `GET` | `/api/clientes` | Lista clientes activos (soporta `?busqueda=`) |
-| `GET` | `/api/clientes/:id` | Detalle de un cliente |
-| `POST` | `/api/clientes` | Crear cliente (valida RFC Física/Moral/Genérico) |
-| `PUT` | `/api/clientes/:id` | Actualizar cliente |
-| `DELETE`| `/api/clientes/:id` | Borrado lógico (`estatus = 'BAJA'`) |
-
----
-
-### 📦 3. Productos y Servicios (`/api/productos`)
-| Método | Endpoint | Descripción |
-| :--- | :--- | :--- |
-| `GET` | `/api/productos` | Lista catálogo con categoría, proveedor y claves SAT |
-| `GET` | `/api/productos/:id` | Detalle del producto |
-| `POST` | `/api/productos` | Crear producto (valida clave SAT, unidad, objeto imp) |
-| `PUT` | `/api/productos/:id` | Actualizar producto |
-| `DELETE`| `/api/productos/:id` | Borrado lógico (`estatus = 'BAJA'`) |
-
----
-
-### 🛒 4. Ventas y Punto de Venta (`/api/ventas`)
-| Método | Endpoint | Descripción |
-| :--- | :--- | :--- |
-| `GET` | `/api/ventas` | Lista de ventas/tickets (filtros por fecha, cliente, estatus) |
-| `GET` | `/api/ventas/:id` | Detalle con desglose de productos y estatus de factura |
-| `POST` | `/api/ventas` | Registra una venta, calcula subtotal e IVA, y opcionalmente timbra |
-
-**Ejemplo de Payload para Crear Venta:**
-```json
-{
-  "cliente_id": 1,
-  "forma_pago_codigo": "01",
-  "metodo_pago_codigo": "PUE",
-  "generar_factura": true,
-  "items": [
-    {
-      "producto_id": 1,
-      "cantidad": 2,
-      "valor_unitario": 150.00
-    }
-  ]
-}
+### 3. Iniciar el Frontend (React.js)
+En una segunda terminal (o accede directamente a `http://localhost:3000`):
+```bash
+# Para desarrollo con recarga en vivo de React:
+npm run client
 ```
+*El frontend estará disponible en:* `http://localhost:5173`
 
 ---
 
-### 📑 5. Facturación Fiscal SAT CFDI 4.0 (`/api/facturas`)
-Flujo automatizado:
-$$\text{Venta} \longrightarrow \text{Validación SAT} \longrightarrow \text{Construcción XML} \longrightarrow \text{Renderizado PDF} \longrightarrow \text{Envío por Correo}$$
+## 🖥️ Módulos de la Aplicación en React
 
-| Método | Endpoint | Descripción |
-| :--- | :--- | :--- |
-| `POST` | `/api/facturas/emitir/:venta_id` | Genera CFDI 4.0, XML, PDF y envía email |
-| `GET` | `/api/facturas` | Lista de facturas emitidas con estatus |
-| `GET` | `/api/facturas/:id` | Consulta datos de timbre fiscal y sellos |
-| `GET` | `/api/facturas/:id/xml` | Descarga directa del archivo XML timbrado |
-| `GET` | `/api/facturas/:id/pdf` | Descarga de la representación impresa PDF |
-| `POST` | `/api/facturas/:id/reenviar-correo` | Reenvía XML y PDF por correo al cliente |
-| `POST` | `/api/facturas/:id/cancelar` | Cancela la factura ante el SAT con motivo (`01`-`04`) |
+1. **Punto de Venta (Caja / POS):**
+   - Catálogo interactivo de productos con búsqueda en tiempo real y filtro por categoría.
+   - Carrito de compras con cálculo exacto de subtotal, IVA (16%) y total neto.
+   - Selector de cliente receptor (con datos fiscales automáticos).
+   - Selector de Forma y Método de Pago SAT.
+   - Opción para timbrar de inmediato la Factura CFDI 4.0 al cobrar.
+   - Modal de cierre con descarga instantánea de XML y PDF.
 
----
+2. **Panel de Facturación CFDI 4.0:**
+   - Lista completa de facturas emitidas con estatus (`TIMBRADA` / `CANCELADA`).
+   - Descarga directa de archivos XML oficiales y representación impresa PDF con código QR.
+   - Reenvío de comprobantes por correo electrónico al cliente.
+   - Cancelación de facturas ante el SAT especificando el motivo oficial (`01` al `04`) y UUID de sustitución.
 
-### 📚 6. Catálogos SAT (`/api/catalogos`)
-Endpoints públicos para poblar selectores en el cliente:
-- `GET /api/catalogos/regimenes-fiscales`
-- `GET /api/catalogos/usos-cfdi`
-- `GET /api/catalogos/formas-pago`
-- `GET /api/catalogos/metodos-pago`
-- `GET /api/catalogos/unidades-medida`
-- `GET /api/catalogos/claves-prodserv?busqueda=computadora`
-- `GET /api/catalogos/objetos-impuesto`
-- `GET /api/catalogos/motivos-cancelacion`
+3. **Corte de Caja Diario:**
+   - Resumen del día con total recaudado, tickets emitidos, desglose de impuestos y comparativa de facturadas vs no facturadas.
+   - Desglose de ingresos por forma de pago (efectivo, tarjeta, transferencia).
 
----
+4. **Gestión de Entidades (CRUDs con Borrado Lógico):**
+   - **Clientes:** Validación rigurosa de RFC (Persona Física 13 car., Moral 12 car., Genéricos `XAXX010101000` / `XEXX010101000`), Código Postal y catálogos SAT.
+   - **Productos y Servicios:** Asignación de Clave SAT (`c_ClaveProdServ`), Unidad SAT, precios de compra y venta, e IVA.
+   - **Proveedores:** Directorio de proveedores que surten mercancía al negocio.
+   - **Categorías:** Agrupación interna de productos.
 
-### 🛡️ 7. Bitácora de Auditoría (`/api/bitacora`)
-- `GET /api/bitacora?tabla=facturas_cfdi&operacion=INSERT`
-Registra automáticamente qué usuario ejecutó la operación, en qué fecha/hora y qué datos cambiaron (en formato JSON estructurado).
+5. **Bitácora de Auditoría:**
+   - Registro cronológico inmutable de todas las operaciones (`INSERT`, `UPDATE`, `SOFT_DELETE`, `CANCEL`, `LOGIN`).
+   - Modal para inspeccionar los datos anteriores y nuevos en formato JSON.
+
+6. **Configuración del Emisor:**
+   - Formulario para actualizar el RFC, Razón Social, Código Postal de expedición y Régimen Fiscal de la empresa emisora.
